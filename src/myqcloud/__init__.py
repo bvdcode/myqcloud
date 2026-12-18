@@ -1,7 +1,5 @@
 """Asynchronous myQ account, device and authentication client."""
 
-from importlib.metadata import version
-
 from .auth import MyQLoginSession
 from .client import MyQClient
 from .const import MFA_METHOD_EMAIL, MFA_METHOD_SMS
@@ -19,8 +17,6 @@ from .models import (
 from .oauth import MyQAuth
 from .opener_settings import OpenerSetting
 from .worklight import WorkLightCommand
-
-__version__ = version("myqcloud")
 
 __all__ = [
     "MFA_METHOD_EMAIL",
@@ -42,5 +38,4 @@ __all__ = [
     "OAuthTokens",
     "OpenerSetting",
     "WorkLightCommand",
-    "__version__",
 ]

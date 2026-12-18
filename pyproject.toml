@@ -33,7 +33,6 @@ dependencies = [
 [project.urls]
 Repository = "https://github.com/bvdcode/myqcloud"
 Issues = "https://github.com/bvdcode/myqcloud/issues"
-Changelog = "https://github.com/bvdcode/myqcloud/releases"
 
 [project.optional-dependencies]
 test = [
