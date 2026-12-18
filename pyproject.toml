@@ -1,0 +1,76 @@
+[build-system]
+requires = ["setuptools>=80", "setuptools-scm[simple]>=10,<11"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "myqcloud"
+dynamic = ["version"]
+description = "Async Python client for myQ garage doors, gates, lights and cameras"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Vadim Belov" }]
+keywords = ["asyncio", "garage-door", "gates", "home-automation", "myq"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Framework :: AsyncIO",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Home Automation",
+  "Typing :: Typed",
+]
+dependencies = [
+  "aiohttp>=3.12,<4",
+  "firebase-messaging==0.4.5",
+  "protobuf>=6.30.2,<8",
+]
+
+[project.urls]
+Repository = "https://github.com/bvdcode/myqcloud"
+Issues = "https://github.com/bvdcode/myqcloud/issues"
+Changelog = "https://github.com/bvdcode/myqcloud/releases"
+
+[project.optional-dependencies]
+test = [
+  "build>=1.5,<2",
+  "mypy>=2.3,<3",
+  "pytest>=9,<10",
+  "pytest-asyncio>=1.4,<2",
+  "ruff>=0.16,<0.17",
+  "twine>=6.2,<8",
+  "types-protobuf>=6.30,<8",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+myqcloud = ["py.typed"]
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+files = ["src/myqcloud", "tests"]
+
+[[tool.mypy.overrides]]
+module = "myqcloud.*"
+disallow_any_explicit = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E", "F", "I", "RUF", "SIM", "UP"]
