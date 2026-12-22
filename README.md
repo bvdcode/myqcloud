@@ -1,6 +1,11 @@
 # myqcloud
 
-An unofficial async Python client for myQ garage doors, gates, lights and cameras.
+[![PyPI](https://img.shields.io/pypi/v/myqcloud.svg)](https://pypi.org/project/myqcloud/)
+[![Python](https://img.shields.io/pypi/pyversions/myqcloud.svg)](https://pypi.org/project/myqcloud/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Support on Ko-fi](https://img.shields.io/badge/Support_on_Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/bvdcode)
+
+An async Python client for myQ garage doors, gates, lights and cameras.
 It handles sign-in, token refresh, device discovery, commands, snapshots and push registration.
 
 ## Installation
