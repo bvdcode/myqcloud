@@ -94,11 +94,16 @@ def _consolidated_door_state(payload: Mapping[str, str]) -> DoorState | None:
     if device_event := payload.get("device_event", "").strip():
         return _normalize_door_state(device_event)
 
+    title = " ".join(payload.get("title", "").split()).lower()
+    alert = " ".join(payload.get("alert", "").split()).lower().rstrip(".!")
     positions: set[DoorState] = set()
-    for field in ("title", "alert"):
-        text = payload.get(field, "").strip().lower().rstrip(".!")
+    for text in (title.rstrip(".!"), alert):
         if state := _DOOR_POSITION_MESSAGES.get(text):
             positions.add(state)
+    if title and alert.startswith(prefix := f"{title} "):
+        action = alert.removeprefix(prefix).removeprefix("just ")
+        if action in {"opened", "closed", "stopped"}:
+            positions.add(_DOOR_STATES[action])
     return positions.pop() if len(positions) == 1 else None
 
 
