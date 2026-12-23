@@ -10,6 +10,7 @@ from aiohttp import ClientSession
 from myqcloud.auth import MyQLoginSession
 from myqcloud.const import (
     BROWSER_USER_AGENT,
+    IDENTITY_BASE_URL,
     MFA_METHOD_EMAIL,
     MFA_METHOD_SMS,
 )
@@ -104,6 +105,100 @@ async def test_login_selects_email_and_exchanges_code() -> None:
     token_call = session.calls[-1]
     assert token_call.kwargs["headers"]["Firebase-AppCheck-Token"] == "app-check"
     assert token_call.kwargs["data"]["code_verifier"]
+
+
+@pytest.mark.parametrize("consent_required", [False, True])
+async def test_sign_in_complete_resumes_authorization_after_mfa(consent_required: bool) -> None:
+    callback = "/connect/authorize/callback?client_id=myq&redirect_uri=com.myqops%3A%2F%2Fandroid"
+    query = urllib.parse.urlencode({"returnUrl": callback})
+    complete = f"/Account/SignInComplete?{query}"
+    consent = []
+    if consent_required:
+        consent = [
+            FakeResponse("", 302, headers={"Location": f"/Consent?{query}"}),
+            FakeResponse("", body=f'<form action="/Consent?{query}"></form>'),
+            FakeResponse("", body="Consent recorded"),
+        ]
+    session = FakeSession(
+        request_responses=[
+            FakeResponse("", body=LOGIN_HTML),
+            FakeResponse("", body=_mfa_html("Email")),
+            FakeResponse("", 302, headers={"Location": complete}),
+            FakeResponse("", body=f'<script>window.location.replace("{callback}");</script>'),
+            *consent,
+            FakeResponse("", 302, headers={"Location": "com.myqops://android?code=verified"}),
+        ],
+        post_responses=[
+            FakeResponse("", body='{"token":"app-check","ttl":"3600s"}'),
+            FakeResponse(
+                "", body='{"access_token":"access","refresh_token":"refresh","expires_in":3600}'
+            ),
+        ],
+    )
+    login = MyQLoginSession(cast(ClientSession, session))
+    assert await login.async_start("driver@example.com", "secret", MFA_METHOD_EMAIL) is None
+
+    tokens = await login.async_submit_mfa("123456")
+
+    assert tokens.access_token == "access"
+    assert session.calls[4].method == "GET"
+    assert session.calls[4].url == IDENTITY_BASE_URL + callback
+    assert session.calls[-1].kwargs["data"]["code"] == "verified"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "/Account/SignInComplete",
+        "/Account/SignInComplete?returnUrl=https://example.org/connect/authorize/callback",
+        "/Account/SignInComplete?returnUrl=//example.org/connect/authorize/callback",
+        "/Account/SignInComplete?returnUrl=/other",
+        "/Account/SignInComplete?returnUrl=https://[",
+        "/Account/SignInComplete?returnUrl=/connect/authorize/callback%23fragment",
+        "/Account/SignInComplete?returnUrl=/connect/authorize/callback&returnUrl=/other",
+        "/Account/Login?returnUrl=/connect/authorize/callback",
+        "https://example.org/Account/SignInComplete?returnUrl=/connect/authorize/callback",
+    ],
+)
+async def test_untrusted_completion_does_not_resume_login(target: str) -> None:
+    session = FakeSession(
+        request_responses=[
+            FakeResponse("", body=LOGIN_HTML),
+            FakeResponse("", 302, headers={"Location": target}),
+            FakeResponse(
+                "", body='<script>window.location.replace("https://example.org")</script>'
+            ),
+        ]
+    )
+    login = MyQLoginSession(cast(ClientSession, session))
+
+    with pytest.raises(MyQUnsupportedAuthPageError) as error:
+        await login.async_start("driver@example.com", "secret", MFA_METHOD_EMAIL)
+
+    assert "returnUrl" not in str(error.value)
+    assert len(session.calls) == 3
+
+
+async def test_sign_in_complete_rejects_interactive_challenge() -> None:
+    session = FakeSession(
+        request_responses=[
+            FakeResponse("", body=LOGIN_HTML),
+            FakeResponse(
+                "",
+                302,
+                headers={
+                    "Location": "/Account/SignInComplete?returnUrl=/connect/authorize/callback"
+                },
+            ),
+            FakeResponse("", body="<title>Just a moment</title>"),
+        ]
+    )
+    login = MyQLoginSession(cast(ClientSession, session))
+
+    with pytest.raises(MyQCloudflareChallengeError):
+        await login.async_start("driver@example.com", "secret", MFA_METHOD_EMAIL)
+
+    assert len(session.calls) == 3
 
 
 async def test_invalid_mfa_can_be_retried() -> None:

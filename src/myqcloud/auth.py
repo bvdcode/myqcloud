@@ -142,9 +142,9 @@ class MyQLoginSession:
     async def _follow_redirects(self, page: HttpPage) -> tuple[str | None, HttpPage]:
         current = page
         for _ in range(12):
-            if current.location is None:
+            target = _redirect_target(current)
+            if target is None:
                 return None, current
-            target = urllib.parse.urljoin(current.url, current.location)
             if target.startswith(OAUTH_REDIRECT_URI):
                 return _redirect_code(target), current
             current = await self._request_page(
@@ -222,23 +222,12 @@ class MyQLoginSession:
             data=form.fields,
             headers=_login_headers(referer=page.url, form_post=True),
         )
-        if consented.status == 200:
-            return_url = urllib.parse.parse_qs(urllib.parse.urlsplit(post_url).query).get(
-                "returnUrl", [""]
-            )[0]
-            resumed_url = urllib.parse.urljoin(IDENTITY_BASE_URL, return_url)
-            resumed = urllib.parse.urlsplit(resumed_url)
-            identity = urllib.parse.urlsplit(IDENTITY_BASE_URL)
-            if (
-                resumed.scheme == identity.scheme
-                and resumed.netloc == identity.netloc
-                and resumed.path == "/connect/authorize/callback"
-            ):
-                consented = await self._request_page(
-                    "GET",
-                    resumed_url,
-                    headers=_login_headers(referer=page.url),
-                )
+        if consented.status == 200 and (resumed_url := _authorization_return_url(post_url)):
+            consented = await self._request_page(
+                "GET",
+                resumed_url,
+                headers=_login_headers(referer=page.url),
+            )
         return await self._follow_redirects(consented)
 
     async def _request_page(
@@ -295,6 +284,33 @@ def _login_headers(
         headers["Content-Type"] = "application/x-www-form-urlencoded"
         headers["Origin"] = IDENTITY_BASE_URL
     return headers
+
+
+def _redirect_target(page: HttpPage) -> str | None:
+    if page.location is not None:
+        return urllib.parse.urljoin(page.url, page.location)
+    if (
+        page.status != 200
+        or page.url.partition("?")[0] != f"{IDENTITY_BASE_URL}/Account/SignInComplete"
+    ):
+        return None
+    raise_for_auth_block(page)
+    return _authorization_return_url(page.url)
+
+
+def _authorization_return_url(url: str) -> str | None:
+    values = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query, keep_blank_values=True)
+    targets = values.get("returnUrl", [])
+    if len(targets) != 1:
+        return None
+    try:
+        target = urllib.parse.urljoin(IDENTITY_BASE_URL, targets[0])
+    except ValueError:
+        return None
+    callback = f"{IDENTITY_BASE_URL}/connect/authorize/callback"
+    if target.partition("?")[0] != callback or "#" in target:
+        return None
+    return target
 
 
 def _redirect_code(redirect_url: str) -> str:
