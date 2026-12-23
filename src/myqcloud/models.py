@@ -2,8 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal
 
 WORKLIGHT_CAMERA_TYPE = "sgcwlcam1"
+
+type DeviceHistoryAction = Literal["opened", "closed", "stopped"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +112,38 @@ class GarageDoor:
     def is_closing(self) -> bool:
         """Return whether the door is closing."""
         return self.door_state == "closing"
+
+
+@dataclass(frozen=True, slots=True)
+class MyQDeviceHistoryEvent:
+    """A door event returned by the myQ account history service."""
+
+    event_id: str | None
+    event_timestamp: datetime
+    event_type: str | None
+    device_event: str | None
+    device_name: str | None
+    device_type: str | None
+    device_serial_number: str | None
+    actor_name: str | None
+    actor_source: str | None
+    actor_user_id: str | None
+
+    @property
+    def action(self) -> DeviceHistoryAction | None:
+        """Return the normalized door action when the service reported one."""
+        if self.device_event is None:
+            return None
+        normalized = self.device_event.strip().lower().replace(" ", "").replace("-", "_")
+        match normalized:
+            case "open" | "opened" | "door_open" | "door_opened":
+                return "opened"
+            case "close" | "closed" | "door_close" | "door_closed":
+                return "closed"
+            case "stop" | "stopped" | "door_stop" | "door_stopped":
+                return "stopped"
+            case _:
+                return None
 
 
 @dataclass(frozen=True, slots=True)

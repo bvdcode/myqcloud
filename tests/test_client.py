@@ -273,6 +273,43 @@ async def test_discovery_returns_named_cameras_without_garage_doors() -> None:
     assert len(session.calls) == 3
 
 
+async def test_client_reads_device_history() -> None:
+    session = FakeSession(
+        request_responses=[
+            FakeResponse(
+                "",
+                body=json.dumps(
+                    {
+                        "device_history": [
+                            {
+                                "id": "event-1",
+                                "event_timestamp": "2026-12-20T01:25:37Z",
+                                "event_type": "Door",
+                                "event": {
+                                    "device_event": "Closed",
+                                    "device_serial_number": "door-1",
+                                },
+                                "event_by": {"name": "Wall button"},
+                            }
+                        ]
+                    }
+                ),
+            )
+        ]
+    )
+    auth = MagicMock(spec=MyQAuth)
+    auth.async_access_token = AsyncMock(return_value="access")
+    client = MyQClient(cast(ClientSession, session), auth)
+
+    events = await client.async_get_device_history()
+
+    assert events[0].action == "closed"
+    assert events[0].actor_name == "Wall button"
+    assert session.calls[0].method == "GET"
+    assert session.calls[0].url == "https://accounthistory.myq-cloud.com/deviceHistory"
+    assert session.calls[0].kwargs["headers"]["Authorization"] == "Bearer access"
+
+
 async def test_camera_alias_is_resolved_using_its_own_tend_id() -> None:
     session = FakeSession(
         request_responses=[

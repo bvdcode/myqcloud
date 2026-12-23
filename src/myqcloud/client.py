@@ -18,6 +18,7 @@ from .const import (
     BRAND_ID,
     DEVICES_BASE_URL,
     GARAGE_DEVICES_BASE_URL,
+    HISTORY_BASE_URL,
     LIGHT_DEVICES_BASE_URL,
     NOTIFICATIONS_BASE_URL,
     TEND_API_BASE_URL,
@@ -32,9 +33,18 @@ from .exceptions import (
     MyQForbiddenError,
     MyQUnsupportedDeviceError,
 )
+from .history import parse_device_history
 from .keypad_power import KeypadPower
 from .keypad_wake import async_wake_keypad
-from .models import WORKLIGHT_CAMERA_TYPE, GarageDoor, MyQAccount, MyQCamera, MyQDevices, MyQLight
+from .models import (
+    WORKLIGHT_CAMERA_TYPE,
+    GarageDoor,
+    MyQAccount,
+    MyQCamera,
+    MyQDeviceHistoryEvent,
+    MyQDevices,
+    MyQLight,
+)
 from .oauth import MyQAuth
 from .opener_settings import REMOTE_TYPES, OpenerSetting
 from .request_limits import RequestCooldown
@@ -144,6 +154,15 @@ class MyQClient:
                 for account_id, at in group.requested_at_by_account.items()
             },
         )
+
+    async def async_get_device_history(self) -> tuple[MyQDeviceHistoryEvent, ...]:
+        """Return the event history reported by the myQ account history service."""
+        payload = await self._async_request_json(
+            "GET",
+            f"{HISTORY_BASE_URL}/deviceHistory",
+            bounded=True,
+        )
+        return parse_device_history(payload)
 
     async def async_register_push(self, receiver_id: str, token: str, *, model: str) -> None:
         """Bind a push receiver to the authenticated user."""
