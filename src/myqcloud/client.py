@@ -3,11 +3,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import replace
 from time import monotonic, time
 from typing import Literal, Never, cast
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from aiohttp import ClientSession
 
@@ -155,11 +155,20 @@ class MyQClient:
             },
         )
 
-    async def async_get_device_history(self) -> tuple[MyQDeviceHistoryEvent, ...]:
-        """Return the event history reported by the myQ account history service."""
+    async def async_get_device_history(
+        self,
+        account_id: str,
+        device_serial_numbers: Collection[str],
+    ) -> tuple[MyQDeviceHistoryEvent, ...]:
+        """Return recent history for the selected devices in one myQ account."""
+        serial_numbers = tuple(sorted({serial for serial in device_serial_numbers if serial}))
+        if not serial_numbers:
+            return ()
+        query = urlencode({"devices": ",".join(serial_numbers)})
         payload = await self._async_request_json(
             "GET",
-            f"{HISTORY_BASE_URL}/deviceHistory",
+            f"{HISTORY_BASE_URL}/api/v6.1/accounts/{quote(account_id, safe='')}/"
+            f"deviceHistory?{query}",
             bounded=True,
         )
         return parse_device_history(payload)

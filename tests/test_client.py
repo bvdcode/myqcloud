@@ -301,12 +301,15 @@ async def test_client_reads_device_history() -> None:
     auth.async_access_token = AsyncMock(return_value="access")
     client = MyQClient(cast(ClientSession, session), auth)
 
-    events = await client.async_get_device_history()
+    events = await client.async_get_device_history("account-1", ("door-1",))
 
     assert events[0].action == "closed"
     assert events[0].actor_name == "Wall button"
     assert session.calls[0].method == "GET"
-    assert session.calls[0].url == "https://accounthistory.myq-cloud.com/deviceHistory"
+    assert (
+        session.calls[0].url == "https://accounthistory.myq-cloud.com/api/v6.1/accounts/account-1/"
+        "deviceHistory?devices=door-1"
+    )
     assert session.calls[0].kwargs["headers"]["Authorization"] == "Bearer access"
 
 
