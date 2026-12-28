@@ -48,6 +48,19 @@ _DOOR_POSITION_MESSAGES: Final[dict[str, DoorState]] = {
     "garage door closed": "closed",
     "garage door stopped": "stopped",
 }
+_SAFE_DEBUG_FIELDS: Final[frozenset[str]] = frozenset(
+    {"type", "subType", "notificationType", "device_event"}
+)
+_PRIVATE_FIELDS: Final[frozenset[str]] = frozenset(
+    {
+        "serial_number",
+        "associated_serial_number",
+        "MyQDeviceId",
+        "accountId",
+        "callEventId",
+        "eventId",
+    }
+)
 
 
 class ReceiverIdentity(TypedDict):
@@ -107,12 +120,26 @@ def _consolidated_door_state(payload: Mapping[str, str]) -> DoorState | None:
     return positions.pop() if len(positions) == 1 else None
 
 
+def _debug_ignored_push(payload: Mapping[str, str], reason: str) -> None:
+    """Log a privacy-preserving schema summary for an ignored notification."""
+    safe_values = {key: payload[key] for key in _SAFE_DEBUG_FIELDS if payload.get(key)}
+    private_fields = tuple(sorted(key for key in payload if key in _PRIVATE_FIELDS))
+    _LOGGER.debug(
+        "Ignored myQ push notification: reason=%s safe_fields=%s private_fields=%s other_fields=%s",
+        reason,
+        safe_values,
+        private_fields,
+        tuple(sorted(key for key in payload if key not in _SAFE_DEBUG_FIELDS | _PRIVATE_FIELDS)),
+    )
+
+
 def _parse_push_event(payload: Mapping[str, str], sent_at: float) -> PushEvent | None:
     if (
         payload.get("type") == "call_received"
         or payload.get("notificationType") == "VoIPCallReceived"
     ):
         if not (serial := payload.get("serial_number")):
+            _debug_ignored_push(payload, "call without serial")
             return None
         return CallPushEvent(
             serial,
@@ -130,24 +157,21 @@ def _parse_push_event(payload: Mapping[str, str], sent_at: float) -> PushEvent |
         )
     )
     if not candidates:
+        _debug_ignored_push(payload, "no device candidate")
         return None
     match payload.get("type"), payload.get("subType"), payload.get("notificationType", ""):
         case ("consolidated_event", _, _) | (_, _, "ConsolidatedEvent"):
             state = _consolidated_door_state(payload)
             if state is None:
-                _LOGGER.debug(
-                    "Ignored consolidated myQ notification: type=%.64r, notificationType=%.64r, "
-                    "device_event=%.64r, call ID present=%s",
-                    payload.get("type"),
-                    payload.get("notificationType"),
-                    payload.get("device_event"),
-                    bool(payload.get("callEventId")),
-                )
+                _debug_ignored_push(payload, "unrecognized consolidated state")
+                return None
         case ("device", "deviceaction", notification_type):
             state = _normalize_door_state(notification_type)
         case _:
+            _debug_ignored_push(payload, "unrecognized notification type")
             return None
     if state is None:
+        _debug_ignored_push(payload, "unrecognized door state")
         return None
     return DoorPushEvent(candidates[0], payload.get("accountId"), state, sent_at, candidates)
 

@@ -134,9 +134,33 @@ def test_ignored_consolidated_push_logs_only_event_labels(caplog: pytest.LogCapt
     )
     with caplog.at_level(logging.DEBUG, logger="myqcloud.push_receiver"):
         receiver._handle_data_message(message)
-    assert "device_event='Unrecognized'" in caplog.text
-    assert "call ID present=True" in caplog.text
+    assert "reason=unrecognized consolidated state" in caplog.text
+    assert "'device_event': 'Unrecognized'" in caplog.text
+    assert "'notificationType': 'ConsolidatedEvent'" in caplog.text
+    assert "private_fields=" in caplog.text
     assert "private-" not in caplog.text
+
+
+def test_ignored_unknown_push_logs_its_schema_without_private_values(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    receiver = MyQPushReceiver(IDENTITY, MagicMock())
+    message = _make_message(
+        {
+            "type": "new_event_shape",
+            "subType": "door_action",
+            "serial_number": "private-serial",
+            "accountId": "private-account",
+            "doorAction": "Opened",
+        }
+    )
+    with caplog.at_level(logging.DEBUG, logger="myqcloud.push_receiver"):
+        receiver._handle_data_message(message)
+    assert "reason=unrecognized notification type" in caplog.text
+    assert "'type': 'new_event_shape'" in caplog.text
+    assert "other_fields=('doorAction',)" in caplog.text
+    assert "private-serial" not in caplog.text
+    assert "private-account" not in caplog.text
 
 
 def test_push_receiver_parses_consolidated_and_hybrid_door_events() -> None:
