@@ -151,6 +151,7 @@ def test_ignored_unknown_push_logs_its_schema_without_private_values(
             "subType": "door_action",
             "serial_number": "private-serial",
             "accountId": "private-account",
+            "eventId": "Closed",
             "doorAction": "Opened",
         }
     )
@@ -158,6 +159,7 @@ def test_ignored_unknown_push_logs_its_schema_without_private_values(
         receiver._handle_data_message(message)
     assert "reason=unrecognized notification type" in caplog.text
     assert "'type': 'new_event_shape'" in caplog.text
+    assert "state_hints=('open',)" in caplog.text
     assert "other_fields=('doorAction',)" in caplog.text
     assert "private-serial" not in caplog.text
     assert "private-account" not in caplog.text

@@ -120,14 +120,28 @@ def _consolidated_door_state(payload: Mapping[str, str]) -> DoorState | None:
     return positions.pop() if len(positions) == 1 else None
 
 
+def _safe_door_state_hints(payload: Mapping[str, str]) -> tuple[DoorState, ...]:
+    states = {
+        state
+        for key, value in payload.items()
+        if key not in _PRIVATE_FIELDS and (state := _normalize_door_state(value)) is not None
+    }
+    if state := _consolidated_door_state(payload):
+        states.add(state)
+    return tuple(sorted(states))
+
+
 def _debug_ignored_push(payload: Mapping[str, str], reason: str) -> None:
     """Log a privacy-preserving schema summary for an ignored notification."""
     safe_values = {key: payload[key] for key in _SAFE_DEBUG_FIELDS if payload.get(key)}
     private_fields = tuple(sorted(key for key in payload if key in _PRIVATE_FIELDS))
+    state_hints = _safe_door_state_hints(payload)
     _LOGGER.debug(
-        "Ignored myQ push notification: reason=%s safe_fields=%s private_fields=%s other_fields=%s",
+        "Ignored myQ push notification: reason=%s safe_fields=%s state_hints=%s "
+        "private_fields=%s other_fields=%s",
         reason,
         safe_values,
+        state_hints,
         private_fields,
         tuple(sorted(key for key in payload if key not in _SAFE_DEBUG_FIELDS | _PRIVATE_FIELDS)),
     )
