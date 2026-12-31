@@ -1,11 +1,12 @@
 """Receive myQ notifications addressed to this installation."""
 
 import logging
-from asyncio import Event
+from asyncio import Event, StreamReader, StreamWriter, open_connection
 from base64 import urlsafe_b64encode
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from secrets import token_bytes
+from ssl import SSLContext
 from typing import Final, Literal, TypedDict
 
 from aiohttp import ClientSession, ClientTimeout
@@ -21,6 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 PUSH_SENDER_ID: Final = "251499575148"
 _CHROME_VERSION: Final = "158.0.8127.36"
 _REQUEST_TIMEOUT: Final = ClientTimeout(total=15)
+_TLS_CLOSE_TIMEOUT: Final = 1.0
 _APP_ID_ALPHABET: Final = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
 _DOOR_STATES: Final[dict[str, DoorState]] = {
     "open": "open",
@@ -291,6 +293,15 @@ class MyQPushReceiver(FcmPushClient):
     async def async_wait_connected(self) -> None:
         """Wait for Google to acknowledge the listener's login."""
         await self._connected.wait()
+
+    @staticmethod
+    async def _open_connection(
+        host: str, port: int, ssl_context: SSLContext
+    ) -> tuple[StreamReader, StreamWriter]:
+        """Open the connection with a bounded TLS shutdown."""
+        return await open_connection(
+            host, port, ssl=ssl_context, ssl_shutdown_timeout=_TLS_CLOSE_TIMEOUT
+        )
 
     async def _handle_message(self, msg: Message) -> None:
         await super()._handle_message(msg)

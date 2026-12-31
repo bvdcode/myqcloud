@@ -1,7 +1,16 @@
+import asyncio
 import logging
-from unittest.mock import MagicMock, patch
+import socket
+import ssl
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from firebase_messaging.proto.mcs_pb2 import DataMessageStanza
 from google.protobuf.message import DecodeError
 
@@ -280,3 +289,65 @@ def test_push_preserves_structured_position_events(fields: dict[str, str], expec
     assert len(received) == 1
     assert isinstance(received[0], DoorPushEvent)
     assert received[0].state == expected
+
+
+@pytest.fixture
+def server_context(tmp_path: Path) -> ssl.SSLContext:
+    """Create a TLS server context with a temporary self-signed certificate."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    pem = tmp_path / "server.pem"
+    pem.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        + certificate.public_bytes(serialization.Encoding.PEM)
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(pem)
+    return context
+
+
+async def test_stop_does_not_wait_for_an_unconfirmed_tls_shutdown(
+    server_context: ssl.SSLContext,
+) -> None:
+    client_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    client_context.check_hostname = False
+    client_context.verify_mode = ssl.CERT_NONE
+    logged_in = asyncio.Event()
+    receiver = MyQPushReceiver(IDENTITY, MagicMock())
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+
+        def accept() -> ssl.SSLSocket:
+            connection, _address = server.accept()
+            return server_context.wrap_socket(connection, server_side=True)
+
+        accepting = asyncio.create_task(asyncio.to_thread(accept))
+        with (
+            patch("firebase_messaging.fcmpushclient.MCS_HOST", "127.0.0.1"),
+            patch("firebase_messaging.fcmpushclient.MCS_PORT", server.getsockname()[1]),
+            patch("ssl.create_default_context", return_value=client_context),
+            patch.object(receiver, "_login", AsyncMock(side_effect=logged_in.set)),
+        ):
+            await receiver.start()
+            async with asyncio.timeout(5):
+                await logged_in.wait()
+        with await accepting:
+            await receiver.stop()
+            _done, pending = await asyncio.wait(receiver.tasks, timeout=5)
+
+    assert not pending
